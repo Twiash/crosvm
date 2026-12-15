@@ -50,7 +50,7 @@ jobs:
           repo init -u https://github.com/Droid-VM/crosvm-minimal-manifest.git -b wip/vpu -m crosvm-minimal.xml --depth=1 --no-clone-bundle
           # Keep all required aosp_arm64/vndk/sysprop/libcxx projects from wip/vpu,
           # while swapping huge prebuilts/{rust,sdk} to Crosvm-Android slim forks and
-          # pinning virtio-media:macOS, v4l2r:macOS, virglrenderer:wip/winvpu.
+          # pinning virtio-media:wip/hackintosh, v4l2r:macOS, virglrenderer:wip/winvpu.
           python3 - <<'PY'
           p = '.repo/manifests/crosvm-minimal.xml'
           xml = open(p).read()
@@ -68,7 +68,7 @@ jobs:
           )
           xml = xml.replace(
               '<project path="external/virtio-media" name="virtio-media" remote="droidvm" revision="droidvm" />',
-              '<project path="external/virtio-media" name="virtio-media" remote="droidvm" revision="macOS" />'
+              '<project path="external/virtio-media" name="virtio-media" remote="droidvm" revision="wip/hackintosh" />'
           )
           xml = xml.replace(
               '<project path="external/rust/crates/v4l2r" name="v4l2r" remote="droidvm" revision="wip/vpu" />',
@@ -85,6 +85,7 @@ jobs:
           open(p, 'w').write(xml)
           PY
           repo sync --retry-fetches=4 -c -j8 --no-tags --no-clone-bundle --fail-fast
+          test "$(git -C external/virtio-media rev-parse HEAD)" = 3fe8fb594f5761c4d70d0f05781af23f42b47698
           # Drop .repo object cache to free ~15 GB on /mnt before Soong build
           rm -rf /mnt/aosp/.repo
           # Replace external/crosvm with our unified checkout
@@ -182,4 +183,3 @@ jobs:
         with:
           name: crosvm-reset-arm64
           path: crosvm-out/
-
