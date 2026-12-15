@@ -1,0 +1,55 @@
+# Adapted from Gl1ch5/droidvm-win11-gpu-driver host.yml at 1d668475
+name: Adreno 840 virglrenderer
+on:
+  push:
+    branches: [gpu-virgl-840]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Gl1ch5/droidvm-win11-gpu-driver
+          ref: 1d668475e7e9dde983fc16cff5ca81c1f4984de2
+          persist-credentials: false
+      - name: Tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build python3-pip
+          pip3 install --break-system-packages -q meson
+      - name: NDK r27c
+        run: |
+          curl -sSLf --retry 5 -o ndk.zip https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+          unzip -q ndk.zip && rm ndk.zip
+          echo "$PWD/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+      - name: Sources
+        run: |
+          mkdir -p hsrc && cd hsrc
+          git clone -q --depth 1 -b wip/hackintosh https://github.com/Droid-VM/virglrenderer vr
+          git -C vr checkout --detach 2529a9f77a1a3f9cd41d50b9174d2e41ea1b75dd
+          git clone -q --depth 1 -b 1.5.10 https://github.com/anholt/libepoxy
+          git clone -q --depth 1 -b libdrm-2.4.124 https://gitlab.freedesktop.org/mesa/drm.git libdrm
+          for p in "$GITHUB_WORKSPACE"/host/patches/*.patch; do git -C vr apply "$p"; done
+          echo "VR_REV=$(git -C vr rev-parse --short=12 HEAD)" >> "$GITHUB_ENV"
+      - name: libepoxy (static)
+        run: |
+          cd hsrc/libepoxy
+          meson setup build --cross-file "$GITHUB_WORKSPACE/cross/android-arm64.ini" --default-library=static \
+            -Dglx=no -Dx11=false -Degl=yes -Dtests=false -Ddocs=false --buildtype=release -Db_staticpic=true
+          ninja -C build
+      - name: libvirglrenderer.so
+        run: host/build-virglrenderer.sh hsrc/vr hsrc/libepoxy/build hsrc/libdrm out
+      - name: Verify
+        run: |
+          grep -F 'g_chip_id = devinfo.chip_id;' hsrc/vr/src/drm/drm2kgsl/drm2kgsl_renderer.c
+          cd out
+          llvm-readelf -d libvirglrenderer.so > dynamic.txt
+          sha256sum libvirglrenderer.so > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: virgl-840
+          path: |
+            out/libvirglrenderer.so
+            out/SHA256SUMS.txt
+            out/dynamic.txt
