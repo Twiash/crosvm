@@ -2,7 +2,7 @@
 name: Adreno 840 virglrenderer
 on:
   push:
-    branches: [gpu-virgl-840]
+    branches: [trace8410]
 permissions:
   contents: read
 jobs:
@@ -26,11 +26,16 @@ jobs:
       - name: Sources
         run: |
           mkdir -p hsrc && cd hsrc
-          git clone -q --depth 1 -b wip/hackintosh https://github.com/Droid-VM/virglrenderer vr
-          git -C vr checkout --detach 2529a9f77a1a3f9cd41d50b9174d2e41ea1b75dd
+          git clone -q --no-checkout https://github.com/Droid-VM/virglrenderer vr
+          git -C vr checkout --detach 51b7d12409271c594d3aeb51b5204384985ae63b
           git clone -q --depth 1 -b 1.5.10 https://github.com/anholt/libepoxy
           git clone -q --depth 1 -b libdrm-2.4.124 https://gitlab.freedesktop.org/mesa/drm.git libdrm
-          for p in "$GITHUB_WORKSPACE"/host/patches/*.patch; do git -C vr apply "$p"; done
+          src=vr/src/drm/drm2kgsl/drm2kgsl_renderer.c
+          sed -i '
+          1446i if (getenv("NCTX_IB_CHECK")) drm_log("TRACE8410 map op=%u child=%u va=%llx bytes=%llu",op,child_id,(unsigned long long)iova,(unsigned long long)size);
+          2528i if (getenv("NCTX_IB_CHECK")) drm_log("TRACE8410 ib slice=%d q=%u fence=%u res=%u child=%u arena=%u va=%llx off=%x size=%x",kctx->va_slice_idx,req->queue_id,req->fence,bos[c->submit_idx].handle,obj->mem_id,(unsigned)obj->arena_backed,(unsigned long long)obj->iova,c->submit_offset,c->size);
+          2709i if (getenv("NCTX_IB_CHECK")) drm_log("TRACE8410 accepted q=%u fence=%u ts=%u count=%u",req->queue_id,req->fence,cmd.timestamp,count);
+          ' "$src"
           echo "VR_REV=$(git -C vr rev-parse --short=12 HEAD)" >> "$GITHUB_ENV"
       - name: libepoxy (static)
         run: |
@@ -42,7 +47,7 @@ jobs:
         run: host/build-virglrenderer.sh hsrc/vr hsrc/libepoxy/build hsrc/libdrm out
       - name: Verify
         run: |
-          grep -F 'g_chip_id = devinfo.chip_id;' hsrc/vr/src/drm/drm2kgsl/drm2kgsl_renderer.c
+          grep -F 'TRACE8410' hsrc/vr/src/drm/drm2kgsl/drm2kgsl_renderer.c
           cd out
           llvm-readelf -d libvirglrenderer.so > dynamic.txt
           sha256sum libvirglrenderer.so > SHA256SUMS.txt
