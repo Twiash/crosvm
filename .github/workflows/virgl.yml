@@ -2,7 +2,7 @@
 name: Adreno 840 virglrenderer
 on:
   push:
-    branches: [trace8410]
+    branches: [checksum8411]
 permissions:
   contents: read
 jobs:
@@ -35,6 +35,8 @@ jobs:
           1446i if (getenv("NCTX_IB_CHECK")) drm_log("TRACE8410 map op=%u child=%u va=%llx bytes=%llu",op,child_id,(unsigned long long)iova,(unsigned long long)size);
           1506i if (getenv("NCTX_IB_CHECK")) drm_log("TRACE8410 run child=%u va=%llx offset=%llx bytes=%llu",kctx->arena->mem_id,(unsigned long long)(iova+off),(unsigned long long)obj->runs[i].arena_off,(unsigned long long)obj->runs[i].len);
           2528i if (getenv("NCTX_IB_CHECK")) drm_log("TRACE8410 ib slice=%d q=%u fence=%u res=%u child=%u arena=%u va=%llx off=%x size=%x",kctx->va_slice_idx,req->queue_id,req->fence,bos[c->submit_idx].handle,obj->mem_id,(unsigned)obj->arena_backed,(unsigned long long)obj->iova,c->submit_offset,c->size);
+          2559i uint32_t pre=2166136261u; for(uint32_t j=0;j<c->size;j++) pre=(pre^((const volatile uint8_t *)ib)[j])*16777619u;
+          2559a uint32_t post=2166136261u; for(uint32_t j=0;j<c->size;j++) post=(post^((const volatile uint8_t *)ib)[j])*16777619u; drm_log("CHECK8411 q=%u fence=%u index=%u len=%u guest=%08x pre=%08x post=%08x",req->queue_id,req->fence,i,c->size,c->pad,pre,post);
           2709i if (getenv("NCTX_IB_CHECK")) drm_log("TRACE8410 accepted q=%u fence=%u ts=%u count=%u",req->queue_id,req->fence,cmd.timestamp,count);
           ' "$src"
           echo "VR_REV=$(git -C vr rev-parse --short=12 HEAD)" >> "$GITHUB_ENV"
