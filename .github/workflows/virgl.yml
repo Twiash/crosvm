@@ -35,7 +35,7 @@ jobs:
           1446i if (getenv("NCTX_IB_CHECK")) drm_log("TRACE8410 map op=%u child=%u va=%llx bytes=%llu",op,child_id,(unsigned long long)iova,(unsigned long long)size);
           1506i if (getenv("NCTX_IB_CHECK")) drm_log("TRACE8410 run child=%u va=%llx offset=%llx bytes=%llu",kctx->arena->mem_id,(unsigned long long)(iova+off),(unsigned long long)obj->runs[i].arena_off,(unsigned long long)obj->runs[i].len);
           2528i if (getenv("NCTX_IB_CHECK")) drm_log("TRACE8410 ib slice=%d q=%u fence=%u res=%u child=%u arena=%u va=%llx off=%x size=%x",kctx->va_slice_idx,req->queue_id,req->fence,bos[c->submit_idx].handle,obj->mem_id,(unsigned)obj->arena_backed,(unsigned long long)obj->iova,c->submit_offset,c->size);
-          2567i uint32_t pre=2166136261u,post=2166136261u,refs=0,ok=0;
+          2569a uint32_t pre=2166136261u,post=2166136261u,refs=0,ok=0; for(uint32_t j=0;j<c->size;j++) pre=(pre^((const volatile uint8_t *)ib)[j])*16777619u; post=pre;
           2584i refs++;
           2599i if(target_dwords==tsz){ok++;for(uint32_t j=0;j<tsz*4;j++) pre=(pre^((const volatile uint8_t *)target_ib)[j])*16777619u; for(uint32_t x=0;x<tsz;){uint32_t hdr=target_ib[x],type=hdr>>28; uint32_t len=type==4?(hdr&127):type==7?(hdr&16383):0xffffffffu; if(len>=tsz-x){drm_log("PM4CHECK index=%u ref=%u word=%u hdr=%08x",i,refs,x,hdr); break;} x+=len+1;}}
           2601i if(target_dwords==tsz) for(uint32_t j=0;j<tsz*4;j++) post=(post^((const volatile uint8_t *)target_ib)[j])*16777619u;
