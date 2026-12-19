@@ -1,7 +1,7 @@
-name: DroidVM ARM64 GPU reset
+name: DroidVM ARM64 udmabuf
 on:
   push:
-    branches: [gpu-reset-arm64]
+    branches: [udmabuf-compact-1219]
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +30,14 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Verify compacted page streams
+        working-directory: crosvm-src
+        run: |
+          set -eu
+          sed -n '49,57p' vm_memory/src/udmabuf_bindings.rs > /tmp/compact.rs
+          sed -n '/BEGIN standalone coalescing tests/,/END standalone coalescing tests/p' vm_memory/src/udmabuf/sys/linux.rs >> /tmp/compact.rs
+          rustc --edition 2021 --test /tmp/compact.rs -o /tmp/compact
+          /tmp/compact
       - name: Install host tools and Rust bare-metal target
         run: |
           sudo apt-get update -qq
@@ -181,5 +189,5 @@ jobs:
       - name: Upload DroidVM crosvm artifact
         uses: actions/upload-artifact@v4
         with:
-          name: crosvm-reset-arm64
+          name: crosvm-compact-arm64
           path: crosvm-out/

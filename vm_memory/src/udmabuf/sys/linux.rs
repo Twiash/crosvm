@@ -102,6 +102,74 @@ impl UnixUdmabufDriver {
     }
 }
 
+// BEGIN standalone coalescing tests
+// The caller has already resolved every guest address and checked alignment.
+// Only combine consecutive ranges of the same backing file. Never reorder.
+fn compact_items(items: &mut [udmabuf_create_item]) -> usize {
+    let mut used = 0;
+    for i in 0..items.len() {
+        let next = items[i];
+        if used != 0 {
+            let prev = &mut items[used - 1];
+            if prev.memfd == next.memfd
+                && prev.__pad == 0 && next.__pad == 0
+                && prev.size != 0 && next.size != 0
+                && prev.offset.checked_add(prev.size) == Some(next.offset)
+                && next.offset.checked_add(next.size).is_some()
+            {
+                // The two checked ends above imply the sum fits in u64.
+                prev.size += next.size;
+                continue;
+            }
+        }
+        items[used] = next;
+        used += 1;
+    }
+    used
+}
+
+#[cfg(test)]
+mod compact_tests {
+    use super::*;
+    fn item(fd: u32, off: u64, size: u64) -> udmabuf_create_item {
+        udmabuf_create_item { memfd: fd, __pad: 0, offset: off, size }
+    }
+    #[test]
+    fn preserve_boundaries() {
+        assert_eq!(compact_items(&mut []), 0);
+        for pair in [
+            [item(0,0,4096),item(1,4096,4096)],
+            [item(0,0,4096),item(0,8192,4096)],
+            [item(0,4096,4096),item(0,0,4096)],
+            [item(0,0,8192),item(0,4096,4096)],
+            [item(0,0,0),item(0,0,4096)],
+            [item(0,u64::MAX-4095,4096),item(0,0,4096)],
+            [item(0,0,4096),item(0,4096,u64::MAX)],
+        ] {
+            let mut v = pair;
+            assert_eq!(compact_items(&mut v), 2);
+        }
+    }
+    #[test]
+    fn identical_page_stream() {
+        for stride in [1, 7, 512, 16384, 65536] {
+            let mut v: Vec<_> = (0..65536u32).map(|i| item(i/stride, u64::from(i)*4096, 4096)).collect();
+            let n = compact_items(&mut v);
+            let mut i = 0;
+            for r in &v[..n] {
+                for p in 0..r.size/4096 {
+                    assert_eq!((r.memfd, r.offset+p*4096), (i/stride,u64::from(i)*4096));
+                    i += 1;
+                }
+            }
+            assert_eq!(i, 65536);
+            assert_eq!(n, (65535/stride+1) as usize);
+        }
+    }
+}
+// END standalone coalescing tests
+
+
 impl UdmabufDriverTrait for UnixUdmabufDriver {
     fn new() -> UdmabufResult<UnixUdmabufDriver> {
         const UDMABUF_PATH: &str = "/dev/udmabuf";
@@ -145,17 +213,52 @@ impl UdmabufDriverTrait for UnixUdmabufDriver {
             items[i].size = len as u64;
         }
 
-        // SAFETY:
-        // Safe because we always allocate enough space for `udmabuf_create_list`.
-        let fd = unsafe {
-            let create_list = list.as_mut_ptr();
-            (*create_list).flags = UDMABUF_FLAGS_CLOEXEC;
-            ioctl_with_ptr(&self.driver_fd, UDMABUF_CREATE_LIST, create_list)
+        // Keep the original allocation length for FlexibleArrayWrapper and
+        // temporarily expose just the populated prefix to the kernel.
+        let total = items.iter().fold(0u64, |n, i| n.saturating_add(i.size));
+        let full = items.len();
+        let mode = std::env::var("DVM_UDMA_MODE").unwrap_or_default();
+        static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let control = mode == "ab" && seq.wrapping_mul(2654435761) >> 31 == 1;
+        let mut count = if control || mode == "off" { full } else { compact_items(items) };
+        let mut attempt = 0;
+        let fd = loop {
+            // SAFETY: count never exceeds the allocation. The kernel copies
+            // the list synchronously. Restore the original length on return.
+            let fd = unsafe {
+                let ptr = list.as_mut_ptr();
+                (*ptr).flags = UDMABUF_FLAGS_CLOEXEC;
+                (*ptr).count = count as u32;
+                let rc = ioctl_with_ptr(&self.driver_fd, UDMABUF_CREATE_LIST, ptr);
+                (*ptr).count = full as u32;
+                rc
+            };
+            let err = if fd < 0 { Some(IoError::last_os_error()) } else { None };
+            let errno = err.as_ref().and_then(|e| e.raw_os_error()).unwrap_or(0);
+            if errno != 0 || mode == "ab" || mode == "trace" {
+                base::info!("UDMA seq={} control={} attempt={} full={} count={} bytes={} errno={}",
+                    seq, control as u8, attempt, full, count, total, errno);
+            }
+            if let Some(e) = err {
+                if errno == 12 && mode != "off" {
+                    if attempt == 0 {
+                        attempt = 1;
+                        continue;
+                    }
+                    if attempt == 1 && control {
+                        let reduced = compact_items(list.mut_entries_slice());
+                        if reduced < count {
+                            count = reduced;
+                            attempt = 2;
+                            continue;
+                        }
+                    }
+                }
+                return Err(UdmabufError::DmabufCreationFail(e));
+            }
+            break fd;
         };
-
-        if fd < 0 {
-            return Err(UdmabufError::DmabufCreationFail(IoError::last_os_error()));
-        }
 
         // SAFETY:
         // Safe because we validated the file exists.
