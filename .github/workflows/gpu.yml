@@ -34,7 +34,7 @@ jobs:
         working-directory: crosvm-src
         run: |
           set -eu
-          sed -n '49,57p' vm_memory/src/udmabuf_bindings.rs > /tmp/compact.rs
+          sed -n '50,57p' vm_memory/src/udmabuf_bindings.rs > /tmp/compact.rs
           sed -n '/BEGIN standalone coalescing tests/,/END standalone coalescing tests/p' vm_memory/src/udmabuf/sys/linux.rs >> /tmp/compact.rs
           rustc --edition 2021 --test /tmp/compact.rs -o /tmp/compact
           /tmp/compact
