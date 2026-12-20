@@ -53,7 +53,7 @@ jobs:
           sed -i '
           2156s/~MSM_BO_GUEST_ALLOC/~(MSM_BO_GUEST_ALLOC | 0x40000000u)/
           2162i obj->meta_hint=!!(req->flags & 0x40000000u);
-          2515i obj->meta_ib=1;
+          2514i obj->meta_ib=1;
           3210i if(obj->guest_alloc && (obj->meta_hint || obj->blob_size>=4194304)){struct kgsl_gpuobj_info meta={.id=obj->mem_id};obj->meta_res=res_id;obj->meta_coherent=!kgsl_ioctl(dctx->fd,IOCTL_KGSL_GPUOBJ_INFO,&meta) && (meta.flags & KGSL_MEMFLAGS_IOCOHERENT) && meta.size>=obj->blob_size && obj->flags==MSM_BO_CACHED_COHERENT;drm_log("META alloc ctx=%u res=%u original=%u blob=%llu bytes=%llu hint=%u coherent=%u flags=%u",dctx->base.ctx_id,res_id,obj->mem_id,(unsigned long long)blob_id,(unsigned long long)obj->blob_size,obj->meta_hint,obj->meta_coherent,(unsigned)obj->flags);}
           398i #include "scan.h"
           2214i obj->shadow_va=0;
